@@ -1,0 +1,397 @@
+#include "tensor.h"
+#include <cmath>
+#include <stack>
+
+void Tensor::backwards() {
+  if (this->grad.norm() == 0) {
+    this->grad.fill(1.0);
+  }
+  auto topo = topological_sort(this->shared_from_this());
+  for (auto t : topo) {
+    if (t->backward_op) {
+      t->backward_op();
+    }
+  }
+}
+
+std::vector<std::shared_ptr<Tensor>>
+topological_sort(const std::shared_ptr<Tensor> &tensor) {
+  std::vector<std::shared_ptr<Tensor>> result;
+  std::stack<std::shared_ptr<Tensor>> stack;
+  stack.push(tensor);
+  while (!stack.empty()) {
+    auto t = stack.top();
+
+    if (t->visited == 2) {
+      stack.pop();
+      continue;
+    }
+
+    if (t->visited == 1) {
+      t->visited = 2;
+      result.push_back(t);
+      stack.pop();
+      continue;
+    }
+
+    t->visited = 1; // Mark as visiting children
+    for (auto input : t->inputs) {
+      if (input->visited == 1) {
+        throw std::runtime_error("Cycle detected");
+      }
+      if (input->visited == 0) {
+        stack.push(input);
+      }
+    }
+  }
+
+  std::reverse(result.begin(), result.end());
+
+  // Also clean up visited flags so we can run again
+  for (auto &r : result)
+    r->visited = 0;
+
+  return result;
+}
+
+std::shared_ptr<Tensor> operator+(const std::shared_ptr<Tensor> &a,
+                                  const std::shared_ptr<Tensor> &b) {
+  auto result = std::make_shared<Tensor>();
+
+  if (a->data.rows() != b->data.rows() && b->data.rows() == 1) {
+    result->data = a->data.rowwise() + b->data.row(0);
+  } else {
+    result->data = a->data + b->data;
+  }
+
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a, b};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [a, b, weak_result]() {
+    if (auto res = weak_result.lock()) {
+      a->grad += res->grad;
+
+      if (a->data.rows() != b->data.rows() && b->data.rows() == 1) {
+        b->grad += res->grad.colwise().sum();
+      } else {
+        b->grad += res->grad;
+      }
+    }
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> operator-(const std::shared_ptr<Tensor> &a,
+                                  const std::shared_ptr<Tensor> &b) {
+  auto result = std::make_shared<Tensor>();
+  result->data = a->data - b->data;
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a, b};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, b, r_ptr]() {
+    a->grad += r_ptr->grad;
+    b->grad -= r_ptr->grad;
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> operator*(const std::shared_ptr<Tensor> &a,
+                                  const std::shared_ptr<Tensor> &b) {
+  auto result = std::make_shared<Tensor>();
+  result->data = a->data * b->data;
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a, b};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, b, r_ptr]() {
+    a->grad += r_ptr->grad * b->data.transpose();
+    b->grad += a->data.transpose() * r_ptr->grad;
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> operator*(const std::shared_ptr<Tensor> &a, float b) {
+  auto result = std::make_shared<Tensor>();
+  result->data = a->data * b;
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, b, r_ptr]() { a->grad += r_ptr->grad * b; };
+  return result;
+}
+
+std::shared_ptr<Tensor> relu(const std::shared_ptr<Tensor> &a) {
+  auto result = std::make_shared<Tensor>();
+  result->data = a->data.cwiseMax(0.0f);
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, r_ptr]() {
+    a->grad +=
+        r_ptr->grad.cwiseProduct((a->data.array() > 0).cast<float>().matrix());
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> sigmoid(const std::shared_ptr<Tensor> &a) {
+  auto result = std::make_shared<Tensor>();
+  result->data = 1.0f / (1.0f + (-a->data.array()).exp());
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, r_ptr]() {
+    // grad = result->grad * result->data * (1 - result->data)
+    a->grad += (r_ptr->grad.array() * r_ptr->data.array() *
+                (1.0f - r_ptr->data.array()))
+                   .matrix();
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> softmax(const std::shared_ptr<Tensor> &a) {
+  auto result = std::make_shared<Tensor>();
+
+  Eigen::MatrixXf exps =
+      (a->data.colwise() - a->data.rowwise().maxCoeff()).array().exp();
+  Eigen::MatrixXf sums = exps.rowwise().sum();
+  Eigen::MatrixXf probs = exps.array() / sums.replicate(1, exps.cols()).array();
+
+  result->data = probs;
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  Tensor *r_ptr = result.get();
+  result->backward_op = [a, r_ptr]() {
+    // Gradient of softmax:
+    // Vectorized form: dx = (dout - sum(dout * S, axis=1, keepdims=True)) * S
+
+    Eigen::MatrixXf S = r_ptr->data;
+    Eigen::MatrixXf dout = r_ptr->grad;
+
+    // (dout * S) sum over axis 1
+    Eigen::VectorXf sum_dout_S = (dout.array() * S.array()).rowwise().sum();
+
+    // (dout - sum_dout_S) * S
+    Eigen::MatrixXf dx =
+        (dout.array().colwise() - sum_dout_S.array()) * S.array();
+
+    a->grad += dx;
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> softmax_crossentropy(const std::shared_ptr<Tensor> &a,
+                                             const std::shared_ptr<Tensor> &b) {
+  auto result = std::make_shared<Tensor>();
+  Eigen::MatrixXf max_coeffs = a->data.rowwise().maxCoeff();
+  Eigen::MatrixXf shifted_logits = a->data.colwise() - max_coeffs.col(0);
+  Eigen::MatrixXf exps = shifted_logits.array().exp();
+  Eigen::MatrixXf probs =
+      exps.array() / exps.rowwise().sum().replicate(1, exps.cols()).array();
+
+  float eps = 1e-8f;
+  Eigen::MatrixXf log_probs = (probs.array() + eps).log();
+  float loss_val =
+      -(b->data.array() * log_probs.array()).sum() / a->data.rows();
+
+  result->data = Eigen::MatrixXf::Constant(1, 1, loss_val);
+  result->grad = Eigen::MatrixXf::Zero(1, 1);
+  result->inputs = {a, b};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [a, b, probs, weak_result]() {
+    if (auto res = weak_result.lock()) {
+      float n = static_cast<float>(a->data.rows());
+      a->grad += ((probs - b->data) / n) * res->grad(0, 0);
+    }
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> transpose(const std::shared_ptr<Tensor> &a) {
+  auto result = std::make_shared<Tensor>();
+
+  result->data = a->data.transpose();
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [a, weak_result]() {
+    if (auto res = weak_result.lock()) {
+      a->grad += res->grad.transpose();
+    }
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> reshape(const std::shared_ptr<Tensor> &a, int rows,
+                                int cols) {
+  auto result = std::make_shared<Tensor>();
+
+  int old_rows = a->data.rows();
+  int old_cols = a->data.cols();
+
+  result->data = a->data.reshaped(rows, cols);
+  result->grad = Eigen::MatrixXf::Zero(rows, cols);
+  result->inputs = {a};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [a, weak_result, old_rows, old_cols]() {
+    if (auto res = weak_result.lock()) {
+      a->grad += res->grad.reshaped(old_rows, old_cols);
+    }
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> embedding_lookup(std::shared_ptr<Tensor> weight,
+                                         const std::vector<int> &indices) {
+  auto result = std::make_shared<Tensor>();
+
+  int num_indices = indices.size();
+  int hidden_dim = weight->data.cols();
+
+  result->data.resize(num_indices, hidden_dim);
+  for (int i = 0; i < num_indices; ++i) {
+    result->data.row(i) = weight->data.row(indices[i]);
+  }
+
+  result->grad = Eigen::MatrixXf::Zero(num_indices, hidden_dim);
+  result->inputs = {weight};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [weight, indices, weak_result]() {
+    if (auto res = weak_result.lock()) {
+      for (int i = 0; i < indices.size(); ++i) {
+        weight->grad.row(indices[i]) += res->grad.row(i);
+      }
+    }
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> layer_norm(std::shared_ptr<Tensor> x,
+                                   std::shared_ptr<Tensor> gamma,
+                                   std::shared_ptr<Tensor> beta) {
+  auto result = std::make_shared<Tensor>();
+  float eps = 1e-5f;
+  int M = x->data.rows();
+  int N = x->data.cols();
+
+  Eigen::VectorXf mean = x->data.rowwise().mean();
+
+  Eigen::MatrixXf centered = x->data.colwise() - mean;
+  Eigen::VectorXf var = centered.array().square().rowwise().mean();
+
+  Eigen::VectorXf std_inv = (var.array() + eps).sqrt().inverse();
+  Eigen::MatrixXf x_hat = centered.array().colwise() * std_inv.array();
+
+  result->data =
+      (x_hat.array().rowwise() * gamma->data.row(0).array()).rowwise() +
+      beta->data.row(0).array();
+
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {x, gamma, beta};
+  std::weak_ptr<Tensor> weak_result = result;
+
+  result->backward_op = [x, gamma, beta, x_hat, std_inv, weak_result, N]() {
+    if (auto res = weak_result.lock()) {
+      Eigen::MatrixXf dy = res->grad;
+
+      gamma->grad.row(0) +=
+          (dy.array() * x_hat.array()).colwise().sum().matrix();
+      beta->grad.row(0) += dy.colwise().sum();
+
+      Eigen::MatrixXf dx_hat =
+          dy.array().rowwise() * gamma->data.row(0).array();
+
+      Eigen::VectorXf sum_dx_hat = dx_hat.rowwise().sum();
+      Eigen::VectorXf sum_dx_hat_x_hat =
+          (dx_hat.array() * x_hat.array()).rowwise().sum();
+
+      Eigen::MatrixXf dx = N * dx_hat;
+      dx.colwise() -= sum_dx_hat;
+      dx.array() -= x_hat.array().colwise() * sum_dx_hat_x_hat.array();
+
+      dx.array().colwise() *= (std_inv.array() / N);
+
+      x->grad += dx;
+    }
+  };
+
+  return result;
+}
+
+std::shared_ptr<Tensor> gelu(const std::shared_ptr<Tensor> &a) {
+  auto result = std::make_shared<Tensor>();
+
+  auto x = a->data.array();
+  auto x_cubed = x * x * x;
+  auto inner = std::sqrt(2.0f / M_PI) * (x + 0.044715f * x_cubed);
+  auto tanh_inner = inner.tanh();
+
+  result->data = 0.5f * x * (1.0f + tanh_inner);
+  result->grad =
+      Eigen::MatrixXf::Zero(result->data.rows(), result->data.cols());
+  result->inputs = {a};
+
+  std::weak_ptr<Tensor> weak_result = result;
+  result->backward_op = [a, weak_result]() {
+    if (auto res = weak_result.lock()) {
+      auto x = a->data.array();
+      auto x_sq = x * x;
+      auto x_cu = x_sq * x;
+      auto inner = 0.797885f * (x + 0.044715f * x_cu);
+      auto sech_sq = 1.0f / (inner.cosh() * inner.cosh());
+
+      auto deriv =
+          0.5f * (1.0f + inner.tanh()) +
+          (0.5f * x * sech_sq * 0.797885f * (1.0f + 3.0f * 0.044715f * x_sq));
+
+      a->grad.array() += res->grad.array() * deriv;
+    }
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x) {
+  int seq_len = x->data.rows();
+  int d_model = x->data.cols();
+
+  Eigen::MatrixXf pe = Eigen::MatrixXf::Zero(seq_len, d_model);
+
+  for (int pos = 0; pos < seq_len; ++pos) {
+    for (int i = 0; i < d_model; i += 2) {
+      float div_term = std::pow(10000.0f, (float)i / (float)d_model);
+      pe(pos, i) = std::sin(pos / div_term);
+      if (i + 1 < d_model) {
+        pe(pos, i + 1) = std::cos(pos / div_term);
+      }
+    }
+  }
+
+  auto pe_tensor = std::make_shared<Tensor>();
+  pe_tensor->data = pe;
+  pe_tensor->grad = Eigen::MatrixXf::Zero(seq_len, d_model);
+
+  return x + pe_tensor;
+}
