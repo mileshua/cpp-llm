@@ -13,9 +13,9 @@ public:
       : ln1(hidden_dim), ln2(hidden_dim), attn(hidden_dim, n_heads),
         mlp(hidden_dim) {}
 
-  std::shared_ptr<Tensor> forward(std::shared_ptr<Tensor> x) {
+  std::shared_ptr<Tensor> forward(std::shared_ptr<Tensor> x, int seq_len) {
     auto norm1 = ln1.forward(x);
-    auto attn_out = attn.forward(norm1);
+    auto attn_out = attn.forward(norm1, seq_len);
     auto x1 = x + attn_out;
 
     auto norm2 = ln2.forward(x1);

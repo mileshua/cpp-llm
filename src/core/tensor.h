@@ -33,6 +33,10 @@ std::shared_ptr<Tensor> operator*(const std::shared_ptr<Tensor> &a, float b);
 std::shared_ptr<Tensor> transpose(const std::shared_ptr<Tensor> &a);
 std::shared_ptr<Tensor> reshape(const std::shared_ptr<Tensor> &a, int rows,
                                 int cols);
+std::shared_ptr<Tensor> split_heads(const std::shared_ptr<Tensor> &a,
+                                    int n_heads);
+std::shared_ptr<Tensor> merge_heads(const std::shared_ptr<Tensor> &a,
+                                    int n_heads);
 
 std::shared_ptr<Tensor> relu(const std::shared_ptr<Tensor> &a);
 std::shared_ptr<Tensor> gelu(const std::shared_ptr<Tensor> &a);
@@ -46,4 +50,5 @@ std::shared_ptr<Tensor> embedding_lookup(std::shared_ptr<Tensor> weight,
 std::shared_ptr<Tensor> layer_norm(std::shared_ptr<Tensor> x,
                                    std::shared_ptr<Tensor> gamma,
                                    std::shared_ptr<Tensor> beta);
-std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x);
+std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x,
+                                                int seq_len);

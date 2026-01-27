@@ -21,7 +21,5 @@ public:
     return layer_norm(input, gamma, beta);
   }
 
-  std::vector<std::shared_ptr<Tensor>> parameters() {
-    return {gamma, beta};
-  }
+  std::vector<std::shared_ptr<Tensor>> parameters() { return {gamma, beta}; }
 };

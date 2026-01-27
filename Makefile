@@ -1,24 +1,45 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -I. -Wall -O2
+CXXFLAGS = -std=c++17 -Isrc/core -Isrc/nn -Isrc/tokenizer -Ilib -Wall -O3 -march=native -ffast-math -funroll-loops
 
-TARGET = main
-TRAIN_TARGET = train
+# Directories
+OBJDIR = build
+BINDIR = output
 
-SRCS = main.cpp tensor.cpp
-TRAIN_SRCS = train.cpp tensor.cpp
-OBJS = $(SRCS:.cpp=.o)
-TRAIN_OBJS = $(TRAIN_SRCS:.cpp=.o)
+# Source Directories
+SRC_CORE = src/core
+SRC_TOK = src/tokenizer
+SRC_APPS = src/apps
 
-all: $(TARGET) $(TRAIN_TARGET)
+# Create directories if they don't exist
+$(shell mkdir -p $(OBJDIR) $(BINDIR))
 
-$(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $(TARGET) $(OBJS)
+# Targets
+all: $(BINDIR)/train $(BINDIR)/inference $(BINDIR)/xor-test
 
-$(TRAIN_TARGET): $(TRAIN_OBJS)
-	$(CXX) $(CXXFLAGS) -o $(TRAIN_TARGET) $(TRAIN_OBJS)
+# Object lists
+TRAIN_OBJS = $(OBJDIR)/train.o $(OBJDIR)/tensor.o $(OBJDIR)/bpe.o
+INFERENCE_OBJS = $(OBJDIR)/inference.o $(OBJDIR)/tensor.o $(OBJDIR)/bpe.o
+XOR_TEST_OBJS = $(OBJDIR)/xor-test.o $(OBJDIR)/tensor.o
 
-%.o: %.cpp
+# Build rules
+$(BINDIR)/train: $(TRAIN_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(TRAIN_OBJS)
+
+$(BINDIR)/inference: $(INFERENCE_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(INFERENCE_OBJS)
+
+$(BINDIR)/xor-test: $(XOR_TEST_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(XOR_TEST_OBJS)
+
+# Compile rules for each subdirectory
+$(OBJDIR)/%.o: $(SRC_APPS)/%.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o: $(SRC_CORE)/%.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o: $(SRC_TOK)/%.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(TARGET) $(OBJS)
+	rm -rf $(OBJDIR)/* $(BINDIR)/*

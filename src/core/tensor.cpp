@@ -1,5 +1,6 @@
 #include "tensor.h"
 #include <cmath>
+#include <iostream>
 #include <stack>
 
 void Tensor::backwards() {
@@ -373,25 +374,88 @@ std::shared_ptr<Tensor> gelu(const std::shared_ptr<Tensor> &a) {
   return result;
 }
 
-std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x) {
-  int seq_len = x->data.rows();
+std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x,
+                                                int seq_len) {
+  int total_rows = x->data.rows(); // B * T
   int d_model = x->data.cols();
 
-  Eigen::MatrixXf pe = Eigen::MatrixXf::Zero(seq_len, d_model);
+  Eigen::MatrixXf pe = Eigen::MatrixXf::Zero(total_rows, d_model);
 
-  for (int pos = 0; pos < seq_len; ++pos) {
+  for (int row = 0; row < total_rows; ++row) {
+    int pos = row % seq_len; // Position within the sequence
     for (int i = 0; i < d_model; i += 2) {
       float div_term = std::pow(10000.0f, (float)i / (float)d_model);
-      pe(pos, i) = std::sin(pos / div_term);
+      pe(row, i) = std::sin(pos / div_term);
       if (i + 1 < d_model) {
-        pe(pos, i + 1) = std::cos(pos / div_term);
+        pe(row, i + 1) = std::cos(pos / div_term);
       }
     }
   }
 
   auto pe_tensor = std::make_shared<Tensor>();
   pe_tensor->data = pe;
-  pe_tensor->grad = Eigen::MatrixXf::Zero(seq_len, d_model);
+  pe_tensor->grad = Eigen::MatrixXf::Zero(total_rows, d_model);
 
-  return x + pe_tensor;
+  return x + pe_tensor; // Broadcasting? No, we constructed full PE matrix
+}
+
+std::shared_ptr<Tensor> split_heads(const std::shared_ptr<Tensor> &a,
+                                    int n_heads) {
+  auto result = std::make_shared<Tensor>();
+  int seq_len = a->data.rows();
+  int hidden_dim = a->data.cols();
+  int head_dim = hidden_dim / n_heads;
+
+  result->data.resize(seq_len * n_heads, head_dim);
+  result->grad = Eigen::MatrixXf::Zero(seq_len * n_heads, head_dim);
+
+  for (int h = 0; h < n_heads; ++h) {
+    // Copy column block [h*head_dim, (h+1)*head_dim] from input
+    // to row block [h*seq_len, (h+1)*seq_len] in output
+    result->data.block(h * seq_len, 0, seq_len, head_dim) =
+        a->data.block(0, h * head_dim, seq_len, head_dim);
+  }
+
+  result->inputs = {a};
+  std::weak_ptr<Tensor> weak_result = result;
+
+  result->backward_op = [a, weak_result, n_heads, seq_len, head_dim]() {
+    if (auto res = weak_result.lock()) {
+      for (int h = 0; h < n_heads; ++h) {
+        a->grad.block(0, h * head_dim, seq_len, head_dim) +=
+            res->grad.block(h * seq_len, 0, seq_len, head_dim);
+      }
+    }
+  };
+  return result;
+}
+
+std::shared_ptr<Tensor> merge_heads(const std::shared_ptr<Tensor> &a,
+                                    int n_heads) {
+  auto result = std::make_shared<Tensor>();
+  int total_rows = a->data.rows();
+  int head_dim = a->data.cols();
+  int seq_len = total_rows / n_heads;
+  int hidden_dim = n_heads * head_dim;
+
+  result->data.resize(seq_len, hidden_dim);
+  result->grad = Eigen::MatrixXf::Zero(seq_len, hidden_dim);
+
+  for (int h = 0; h < n_heads; ++h) {
+    result->data.block(0, h * head_dim, seq_len, head_dim) =
+        a->data.block(h * seq_len, 0, seq_len, head_dim);
+  }
+
+  result->inputs = {a};
+  std::weak_ptr<Tensor> weak_result = result;
+
+  result->backward_op = [a, weak_result, n_heads, seq_len, head_dim]() {
+    if (auto res = weak_result.lock()) {
+      for (int h = 0; h < n_heads; ++h) {
+        a->grad.block(h * seq_len, 0, seq_len, head_dim) +=
+            res->grad.block(0, h * head_dim, seq_len, head_dim);
+      }
+    }
+  };
+  return result;
 }

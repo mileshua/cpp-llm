@@ -1,0 +1,21 @@
+#pragma once
+#include "tensor.h"
+#include <vector>
+
+class Embedding {
+public:
+  std::shared_ptr<Tensor> W;
+
+  Embedding(int in_features, int out_features) {
+    W = std::make_shared<Tensor>();
+    float scale = 0.02;
+    W->data = Eigen::MatrixXf::Random(in_features, out_features) * scale;
+    W->grad = Eigen::MatrixXf::Zero(in_features, out_features);
+  }
+
+  std::shared_ptr<Tensor> forward(std::vector<int> input) {
+    return embedding_lookup(W, input);
+  }
+
+  std::vector<std::shared_ptr<Tensor>> parameters() { return {W}; }
+};
