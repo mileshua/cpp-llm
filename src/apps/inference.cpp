@@ -8,6 +8,7 @@
 #include <iostream>
 #include <random>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 int sample(Eigen::VectorXf logits, float temperature, int top_k) {
@@ -122,6 +123,7 @@ std::string detokenize(const std::vector<int> &tokens) {
 }
 
 int main(int argc, char *argv[]) {
+  Eigen::setNbThreads(std::thread::hardware_concurrency());
 
   int opt;
   std::string bpe_path, model_path, prompt, input_path;
@@ -163,8 +165,8 @@ int main(int argc, char *argv[]) {
     Eigen::VectorXf last_token_logits =
         logits->data.row(logits->data.rows() - 1);
 
-    float temperature = 0.8f;
-    int top_k = 10;
+    float temperature = 0.7f;
+    int top_k = 20;
     int predicted_token = sample(last_token_logits, temperature, top_k);
 
     current_tokens.push_back(predicted_token);

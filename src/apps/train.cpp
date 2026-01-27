@@ -8,6 +8,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cctype>
@@ -158,6 +159,7 @@ std::string detokenize(const std::vector<int> &tokens) {
 }
 
 int main(int argc, char *argv[]) {
+  Eigen::setNbThreads(std::thread::hardware_concurrency());
   int opt;
   std::string input_path, bpe_path, output_path;
   while ((opt = getopt(argc, argv, "i:b:o:")) != -1) {
@@ -186,7 +188,7 @@ int main(int argc, char *argv[]) {
   std::cout << "Vocab size: " << vocab_size << std::endl;
   std::cout << "Total tokens: " << data.size() << std::endl;
 
-  int n_steps = 10000;
+  int n_steps = 15000;
   int batch_size = 16;
   int accumulation_steps = 4;
   int context_length = 32;
@@ -199,6 +201,8 @@ int main(int argc, char *argv[]) {
   Adam optimizer(0.001f);
 
   std::cout << "Starting training..." << std::endl;
+
+  float last_50_loss = 0;
 
   for (int step = 0; step < n_steps; ++step) {
     std::vector<std::vector<int>> inputs_batch;
@@ -237,6 +241,8 @@ int main(int argc, char *argv[]) {
 
     loss->backwards();
 
+    last_50_loss += loss->data(0, 0);
+
     if ((step + 1) % accumulation_steps == 0) {
       int warmup_steps = 2000;
       float max_lr = 6e-4f;
@@ -264,11 +270,14 @@ int main(int argc, char *argv[]) {
     }
 
     if (step % 50 == 0) {
-      std::cout << "Step " << step << ", Loss: " << loss->data(0, 0)
+      // std::cout << "Step " << step << ", Loss: " << loss->data(0, 0)
+      //           << ", LR: " << optimizer.lr << std::endl;
+      std::cout << "Step " << step << ", Loss: " << last_50_loss / 50.0f
                 << ", LR: " << optimizer.lr << std::endl;
+      last_50_loss = 0;
     }
     if (step % 1000 == 0) {
-      model.save(std::to_string(step) + "_" + output_path);
+      model.save("models/" + std::to_string(step) + "_" + output_path);
     }
   }
 

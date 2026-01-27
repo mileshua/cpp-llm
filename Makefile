@@ -1,5 +1,6 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -Isrc/core -Isrc/nn -Isrc/tokenizer -Ilib -Wall -O3 -march=native -ffast-math -funroll-loops
+CXXFLAGS = -std=c++17 -Isrc/core -Isrc/nn -Isrc/tokenizer -Ilib -Wall -O3 -march=native -ffast-math -funroll-loops -Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include
+LDFLAGS = -L/opt/homebrew/opt/libomp/lib -lomp
 
 # Directories
 OBJDIR = build
@@ -23,13 +24,13 @@ XOR_TEST_OBJS = $(OBJDIR)/xor-test.o $(OBJDIR)/tensor.o
 
 # Build rules
 $(BINDIR)/train: $(TRAIN_OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(TRAIN_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(TRAIN_OBJS) $(LDFLAGS)
 
 $(BINDIR)/inference: $(INFERENCE_OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(INFERENCE_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(INFERENCE_OBJS) $(LDFLAGS)
 
 $(BINDIR)/xor-test: $(XOR_TEST_OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(XOR_TEST_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(XOR_TEST_OBJS) $(LDFLAGS)
 
 # Compile rules for each subdirectory
 $(OBJDIR)/%.o: $(SRC_APPS)/%.cpp
