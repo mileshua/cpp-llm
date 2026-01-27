@@ -237,13 +237,10 @@ sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
 
   float total_loss = 0.0f;
 
-  // Forward pass: compute loss row by row to save memory
-  // We don't need to store the full probability matrix
   for (int i = 0; i < rows; ++i) {
     float max_coeff = logits->data.row(i).maxCoeff();
     float sum_exp = (logits->data.row(i).array() - max_coeff).exp().sum();
     float log_sum_exp = std::log(sum_exp) + max_coeff;
-    // loss is -log(p_target) = -(logits[target] - log_sum_exp)
     float term = logits->data(i, targets[i]) - log_sum_exp;
     total_loss -= term;
   }
@@ -255,43 +252,21 @@ sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
   result->inputs = {logits};
 
   std::weak_ptr<Tensor> weak_result = result;
-  // Capture logits (to recompute probs), targets, and dimensions.
-  // DO NOT CAPTURE PROBS OR EXPS.
   result->backward_op = [logits, targets, weak_result, rows, cols]() {
     if (auto res = weak_result.lock()) {
       float upstream_grad = res->grad(0, 0);
       float scale = upstream_grad / rows;
 
-      // Backward pass: recompute probabilities row by row
-      // and update gradients row by row.
-      // dx_i = (p_i - y_i) / N * upstream_grad
-
-      // We can iterate in parallel if thread-safe, but standard Eigen
-      // operations on the same matrix might need care. However, we are writing
-      // to distinct rows of logits->grad. For safety and simplicity, we'll
-      // simplify row-wise. If performance is an issue, we can parallelize since
-      // rows are independent.
-
 #pragma omp parallel for
       for (int i = 0; i < rows; ++i) {
         float max_coeff = logits->data.row(i).maxCoeff();
-        // We need just the row locally
         Eigen::ArrayXf exp_shifted =
             (logits->data.row(i).array() - max_coeff).exp();
         float sum_exp = exp_shifted.sum();
 
-        // probs = exp_shifted / sum_exp
-        // gradient contribution: (probs - indicator) * scale
         Eigen::VectorXf grad_row = (exp_shifted / sum_exp) * scale;
-        grad_row(targets[i]) -= scale; // Subtract 1.0 * scale from target class
+        grad_row(targets[i]) -= scale;
 
-        // Atomic update is not needed since each thread writes to a separate
-        // row BUT check if logits->grad access is thread safe for different
-        // rows. It is a single block of memory. Concurrent writes to distinct
-        // cache lines are fine.
-
-        // To be safe against potential false sharing or weird Eigen behavior,
-        // let's just write directly.
         logits->grad.row(i) += grad_row.transpose();
       }
     }
