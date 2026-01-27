@@ -267,6 +267,9 @@ int main(int argc, char *argv[]) {
       std::cout << "Step " << step << ", Loss: " << loss->data(0, 0)
                 << ", LR: " << optimizer.lr << std::endl;
     }
+    if (step % 1000 == 0) {
+      model.save(std::to_string(step) + "_" + output_path);
+    }
   }
 
   std::cout << "Training finished." << std::endl;

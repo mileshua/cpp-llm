@@ -11,5 +11,5 @@ make
 # Running
 ```bash
 make inference
-./output/inference -i data/shakespeare.txt -b models/bpe.bin -m models/shakespeare_gpt.bin
+./output/inference -i data/shakespeare.txt -b models/bpe.bin -m models/shakespeare_gpt.bin -p "prompt"
 ```

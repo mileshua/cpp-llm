@@ -376,13 +376,13 @@ std::shared_ptr<Tensor> gelu(const std::shared_ptr<Tensor> &a) {
 
 std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x,
                                                 int seq_len) {
-  int total_rows = x->data.rows(); // B * T
+  int total_rows = x->data.rows();
   int d_model = x->data.cols();
 
   Eigen::MatrixXf pe = Eigen::MatrixXf::Zero(total_rows, d_model);
 
   for (int row = 0; row < total_rows; ++row) {
-    int pos = row % seq_len; // Position within the sequence
+    int pos = row % seq_len;
     for (int i = 0; i < d_model; i += 2) {
       float div_term = std::pow(10000.0f, (float)i / (float)d_model);
       pe(row, i) = std::sin(pos / div_term);
@@ -396,7 +396,7 @@ std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x,
   pe_tensor->data = pe;
   pe_tensor->grad = Eigen::MatrixXf::Zero(total_rows, d_model);
 
-  return x + pe_tensor; // Broadcasting? No, we constructed full PE matrix
+  return x + pe_tensor;
 }
 
 std::shared_ptr<Tensor> split_heads(const std::shared_ptr<Tensor> &a,
@@ -410,8 +410,6 @@ std::shared_ptr<Tensor> split_heads(const std::shared_ptr<Tensor> &a,
   result->grad = Eigen::MatrixXf::Zero(seq_len * n_heads, head_dim);
 
   for (int h = 0; h < n_heads; ++h) {
-    // Copy column block [h*head_dim, (h+1)*head_dim] from input
-    // to row block [h*seq_len, (h+1)*seq_len] in output
     result->data.block(h * seq_len, 0, seq_len, head_dim) =
         a->data.block(0, h * head_dim, seq_len, head_dim);
   }

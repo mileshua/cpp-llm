@@ -62,7 +62,6 @@ public:
       }
     }
 
-    // Add mask. logic: scores + mask
     auto masked_scores = scaled_scores + mask;
 
     auto weights = softmax(masked_scores);

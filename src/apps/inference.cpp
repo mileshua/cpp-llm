@@ -148,7 +148,7 @@ int main(int argc, char *argv[]) {
 
   int hidden_dim = 256;
   int n_heads = 8;
-  int n_layers = 4;
+  int n_layers = 6;
 
   SimpleGPT model(vocab_size, hidden_dim, n_heads, n_layers);
   model.load(model_path);
