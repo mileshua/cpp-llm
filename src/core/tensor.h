@@ -47,8 +47,9 @@ std::shared_ptr<Tensor> softmax(const std::shared_ptr<Tensor> &a);
 std::shared_ptr<Tensor> softmax_crossentropy(const std::shared_ptr<Tensor> &a,
                                              const std::shared_ptr<Tensor> &b);
 
-std::shared_ptr<Tensor> sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
-                                                    const std::vector<int> &targets); 
+std::shared_ptr<Tensor>
+sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
+                            const std::vector<int> &targets);
 std::shared_ptr<Tensor> embedding_lookup(std::shared_ptr<Tensor> weight,
                                          const std::vector<int> &indices);
 
@@ -57,3 +58,7 @@ std::shared_ptr<Tensor> layer_norm(std::shared_ptr<Tensor> x,
                                    std::shared_ptr<Tensor> beta);
 std::shared_ptr<Tensor> add_positional_encoding(std::shared_ptr<Tensor> x,
                                                 int seq_len);
+std::shared_ptr<Tensor> efficient_attention(const std::shared_ptr<Tensor> &q,
+                                            const std::shared_ptr<Tensor> &k,
+                                            const std::shared_ptr<Tensor> &v,
+                                            int seq_len_per_sample);

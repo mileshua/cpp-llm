@@ -509,3 +509,89 @@ std::shared_ptr<Tensor> merge_heads(const std::shared_ptr<Tensor> &a,
   };
   return result;
 }
+
+std::shared_ptr<Tensor> efficient_attention(const std::shared_ptr<Tensor> &q,
+                                            const std::shared_ptr<Tensor> &k,
+                                            const std::shared_ptr<Tensor> &v,
+                                            int seq_len_per_sample) {
+  auto result = std::make_shared<Tensor>();
+  int total_rows = q->data.rows();
+  int head_dim = q->data.cols();
+  int T = seq_len_per_sample;
+  int N = total_rows / T;
+
+  result->data.resize(total_rows, head_dim);
+  result->grad = Eigen::MatrixXf::Zero(total_rows, head_dim);
+  result->inputs = {q, k, v};
+
+  float scale = 1.0f / std::sqrt((float)head_dim);
+  float neg_inf = -1e9f;
+
+  Eigen::MatrixXf all_weights(total_rows, T);
+
+#pragma omp parallel for
+  for (int i = 0; i < N; ++i) {
+    int start_row = i * T;
+
+    auto Q_block = q->data.block(start_row, 0, T, head_dim);
+    auto K_block = k->data.block(start_row, 0, T, head_dim);
+    auto V_block = v->data.block(start_row, 0, T, head_dim);
+
+    Eigen::MatrixXf scores = Q_block * K_block.transpose();
+    scores *= scale;
+
+    for (int r = 0; r < T; ++r) {
+      for (int c = r + 1; c < T; ++c) {
+        scores(r, c) = neg_inf;
+      }
+    }
+
+    // Softmax
+    Eigen::MatrixXf exps =
+        (scores.colwise() - scores.rowwise().maxCoeff()).array().exp();
+    Eigen::MatrixXf weights =
+        exps.array().colwise() / exps.rowwise().sum().array();
+
+    all_weights.block(start_row, 0, T, T) = weights;
+
+    result->data.block(start_row, 0, T, head_dim) = weights * V_block;
+  }
+
+  std::weak_ptr<Tensor> weak_result = result;
+
+  result->backward_op = [q, k, v, weak_result, all_weights, T, N, head_dim,
+                         scale]() {
+    if (auto res = weak_result.lock()) {
+
+#pragma omp parallel for
+      for (int i = 0; i < N; ++i) {
+        int start_row = i * T;
+
+        auto weights = all_weights.block(start_row, 0, T, T);
+        auto grad_out = res->grad.block(start_row, 0, T, head_dim);
+        auto V_block = v->data.block(start_row, 0, T, head_dim);
+        auto Q_block = q->data.block(start_row, 0, T, head_dim);
+        auto K_block = k->data.block(start_row, 0, T, head_dim);
+
+        v->grad.block(start_row, 0, T, head_dim) +=
+            weights.transpose() * grad_out;
+
+        Eigen::MatrixXf dWeights = grad_out * V_block.transpose();
+
+        Eigen::VectorXf sum_dWeights_weights =
+            (dWeights.array() * weights.array()).rowwise().sum();
+        Eigen::MatrixXf dScores =
+            (dWeights.array().colwise() - sum_dWeights_weights.array()) *
+            weights.array();
+        dScores *= scale;
+
+        q->grad.block(start_row, 0, T, head_dim) += dScores * K_block;
+
+        k->grad.block(start_row, 0, T, head_dim) +=
+            dScores.transpose() * Q_block;
+      }
+    }
+  };
+
+  return result;
+}

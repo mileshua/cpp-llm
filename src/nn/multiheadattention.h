@@ -25,48 +25,8 @@ public:
     auto K_split = split_heads(K, n_heads);
     auto V_split = split_heads(V, n_heads);
 
-    float scale = 1.0f / std::sqrt((float)head_dim);
-    auto scores = Q_split * transpose(K_split);
-
-    auto scaled_scores = scores * scale;
-
-    auto mask = std::make_shared<Tensor>();
-    int rows = scaled_scores->data.rows();
-    int cols = scaled_scores->data.cols();
-    mask->data = Eigen::MatrixXf::Zero(rows, cols);
-    mask->grad = Eigen::MatrixXf::Zero(rows, cols);
-
-    float neg_inf = -1e9f;
-
-    for (int i = 0; i < rows; ++i) {
-      for (int j = 0; j < cols; ++j) {
-        int total_seq_len = total_rows;
-        int head_i = i / total_seq_len;
-        int head_j = j / total_seq_len;
-        int linear_i = i % total_seq_len;
-        int linear_j = j % total_seq_len;
-
-        int batch_i = linear_i / seq_len_per_sample;
-        int batch_j = linear_j / seq_len_per_sample;
-
-        int time_i = linear_i % seq_len_per_sample;
-        int time_j = linear_j % seq_len_per_sample;
-
-        if (head_i != head_j) {
-          mask->data(i, j) = neg_inf;
-        } else if (batch_i != batch_j) {
-          mask->data(i, j) = neg_inf;
-        } else if (time_j > time_i) {
-          mask->data(i, j) = neg_inf;
-        }
-      }
-    }
-
-    auto masked_scores = scaled_scores + mask;
-
-    auto weights = softmax(masked_scores);
-
-    auto context_split = weights * V_split;
+    auto context_split =
+        efficient_attention(Q_split, K_split, V_split, seq_len_per_sample);
 
     auto context = merge_heads(context_split, n_heads);
     return w_out.forward(context);
