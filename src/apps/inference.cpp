@@ -148,9 +148,9 @@ int main(int argc, char *argv[]) {
   build_vocab(text, bpe_path);
   std::cout << "Vocab built. Size: " << vocab_size << std::endl;
 
-  int hidden_dim = 256;
+  int hidden_dim = 512;
   int n_heads = 8;
-  int n_layers = 6;
+  int n_layers = 12;
 
   SimpleGPT model(vocab_size, hidden_dim, n_heads, n_layers);
   model.load(model_path);
