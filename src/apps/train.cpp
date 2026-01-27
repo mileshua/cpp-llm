@@ -188,13 +188,13 @@ int main(int argc, char *argv[]) {
   std::cout << "Vocab size: " << vocab_size << std::endl;
   std::cout << "Total tokens: " << data.size() << std::endl;
 
-  int n_steps = 15000;
-  int batch_size = 16;
+  int n_steps = 75000;
+  int batch_size = 32;
   int accumulation_steps = 4;
-  int context_length = 32;
-  int hidden_dim = 256;
+  int context_length = 256;
+  int hidden_dim = 512;
   int n_heads = 8;
-  int n_layers = 6;
+  int n_layers = 12;
 
   SimpleGPT model(vocab_size, hidden_dim, n_heads, n_layers);
 
@@ -230,7 +230,7 @@ int main(int argc, char *argv[]) {
     // Forward Pass
     auto logits = model.forward(flat_inputs, context_length);
 
-    auto targets_tensor = std::make_shared<Tensor>();
+/*    auto targets_tensor = std::make_shared<Tensor>();
     targets_tensor->data =
         Eigen::MatrixXf::Zero(flat_targets.size(), vocab_size);
     for (size_t i = 0; i < flat_targets.size(); ++i) {
@@ -238,6 +238,8 @@ int main(int argc, char *argv[]) {
     }
 
     auto loss = softmax_crossentropy(logits, targets_tensor);
+    */
+    auto loss = sparse_softmax_crossentropy(logits, flat_targets);
 
     loss->backwards();
 
@@ -267,6 +269,7 @@ int main(int argc, char *argv[]) {
 
       clip_gradients(params, 1.0f);
       optimizer.step(params);
+      clear_graph(loss);
     }
 
     if (step % 50 == 0) {
@@ -283,7 +286,7 @@ int main(int argc, char *argv[]) {
 
   std::cout << "Training finished." << std::endl;
 
-  model.save(output_path);
+  model.save("models/" + output_path);
 
   return 0;
 }

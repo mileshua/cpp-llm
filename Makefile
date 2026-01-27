@@ -1,6 +1,11 @@
 CXX = g++
-CXXFLAGS = -std=c++17 -Isrc/core -Isrc/nn -Isrc/tokenizer -Ilib -Wall -O3 -march=native -ffast-math -funroll-loops -Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include
-LDFLAGS = -L/opt/homebrew/opt/libomp/lib -lomp
+# Removed -Xpreprocessor and Homebrew paths. 
+# GCC handles -fopenmp natively.
+CXXFLAGS = -std=c++17 -Isrc/core -Isrc/nn -Isrc/tokenizer -Ilib -Wall -O3 -march=native -ffast-math -funroll-loops -fopenmp
+
+# GCC requires -fopenmp in the linker flags to link the correct libraries automatically.
+# Removed -L/opt/homebrew... and -lomp
+LDFLAGS = -fopenmp
 
 # Directories
 OBJDIR = build

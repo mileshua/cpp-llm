@@ -15,6 +15,15 @@ void Tensor::backwards() {
   }
 }
 
+void clear_graph(std::shared_ptr<Tensor> loss) {
+    if (!loss) return;
+    for (auto& input : loss->inputs) {
+        clear_graph(input);
+    }
+    loss->inputs.clear();
+    loss->backward_op = nullptr;
+}
+
 std::vector<std::shared_ptr<Tensor>>
 topological_sort(const std::shared_ptr<Tensor> &tensor) {
   std::vector<std::shared_ptr<Tensor>> result;
@@ -175,16 +184,11 @@ std::shared_ptr<Tensor> softmax(const std::shared_ptr<Tensor> &a) {
 
   Tensor *r_ptr = result.get();
   result->backward_op = [a, r_ptr]() {
-    // Gradient of softmax:
-    // Vectorized form: dx = (dout - sum(dout * S, axis=1, keepdims=True)) * S
-
     Eigen::MatrixXf S = r_ptr->data;
     Eigen::MatrixXf dout = r_ptr->grad;
 
-    // (dout * S) sum over axis 1
     Eigen::VectorXf sum_dout_S = (dout.array() * S.array()).rowwise().sum();
 
-    // (dout - sum_dout_S) * S
     Eigen::MatrixXf dx =
         (dout.array().colwise() - sum_dout_S.array()) * S.array();
 
@@ -221,6 +225,45 @@ std::shared_ptr<Tensor> softmax_crossentropy(const std::shared_ptr<Tensor> &a,
   };
 
   return result;
+}
+
+std::shared_ptr<Tensor> sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
+                                                    const std::vector<int> &targets) {
+    auto result = std::make_shared<Tensor>();
+    int rows = logits->data.rows();
+    int cols = logits->data.cols();
+
+    Eigen::VectorXf max_coeffs = logits->data.rowwise().maxCoeff();
+    Eigen::MatrixXf exps = (logits->data.colwise() - max_coeffs).array().exp();
+    Eigen::VectorXf sum_exps = exps.rowwise().sum();
+    Eigen::MatrixXf probs = exps.array().colwise() / sum_exps.array();
+
+    float total_loss = 0.0f;
+    for (int i = 0; i < rows; ++i) {
+        float p = probs(i, targets[i]);
+        total_loss -= std::log(p + 1e-8f);
+    }
+    float mean_loss = total_loss / rows;
+
+    result->data = Eigen::MatrixXf::Constant(1, 1, mean_loss);
+    result->grad = Eigen::MatrixXf::Zero(1, 1);
+    result->inputs = {logits};
+
+    std::weak_ptr<Tensor> weak_result = result;
+    result->backward_op = [logits, probs, targets, weak_result, rows]() {
+        if (auto res = weak_result.lock()) {
+            float upstream_grad = res->grad(0, 0);
+            
+            Eigen::MatrixXf dx = probs; 
+            for (int i = 0; i < rows; ++i) {
+                dx(i, targets[i]) -= 1.0f;
+            }
+            
+            logits->grad += (dx * (upstream_grad / rows));
+        }
+    };
+
+    return result;
 }
 
 std::shared_ptr<Tensor> transpose(const std::shared_ptr<Tensor> &a) {

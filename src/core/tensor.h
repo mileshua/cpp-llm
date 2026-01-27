@@ -18,6 +18,8 @@ struct Tensor : std::enable_shared_from_this<Tensor> {
   void backwards();
 };
 
+void clear_graph(std::shared_ptr<Tensor> loss);
+
 std::vector<std::shared_ptr<Tensor>>
 topological_sort(const std::shared_ptr<Tensor> &tensor);
 
@@ -44,6 +46,9 @@ std::shared_ptr<Tensor> sigmoid(const std::shared_ptr<Tensor> &a);
 std::shared_ptr<Tensor> softmax(const std::shared_ptr<Tensor> &a);
 std::shared_ptr<Tensor> softmax_crossentropy(const std::shared_ptr<Tensor> &a,
                                              const std::shared_ptr<Tensor> &b);
+
+std::shared_ptr<Tensor> sparse_softmax_crossentropy(const std::shared_ptr<Tensor> &logits,
+                                                    const std::vector<int> &targets); 
 std::shared_ptr<Tensor> embedding_lookup(std::shared_ptr<Tensor> weight,
                                          const std::vector<int> &indices);
 

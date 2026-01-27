@@ -1,3 +1,4 @@
 data/group_chat.txt
 models/*
 output/*
+build/*
